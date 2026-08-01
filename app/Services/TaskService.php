@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SendTaskOverdueNotificationJob;
 use App\Models\Project;
 use App\Models\Task;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -34,19 +35,33 @@ class TaskService
 
     public function create(Project $project, array $data): Task
     {
-        return $project->tasks()->create($data);
+        $task = $project->tasks()->create($data);
+
+        $this->dispatchOverdueNotification($task);
+
+        return $task;
     }
 
     public function update(Task $task, array $data): Task
     {
         $task->update($data);
+        $task = $task->refresh();
 
-        return $task->refresh();
+        $this->dispatchOverdueNotification($task);
+
+        return $task;
     }
 
     public function delete(Task $task): void
     {
         $task->delete();
+    }
+
+    private function dispatchOverdueNotification(Task $task): void
+    {
+        if ($task->status !== 'done' && $task->due_date !== null && $task->due_date->isPast()) {
+            SendTaskOverdueNotificationJob::dispatch($task);
+        }
     }
 
     public function overdueTasks(): \Illuminate\Database\Eloquent\Collection
